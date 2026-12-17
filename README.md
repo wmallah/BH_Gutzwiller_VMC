@@ -7,32 +7,36 @@ For multiple interaction runs, please see "gutzwiller_run_benchmark.jl" and "jas
 
 ## Installation
 
-Installing this package requires Julia 1.11.7 or later. To install, clone this repository, run julia from the root directory of the repository, and then run the following command in the Julia REPL:
+Installing this package requires Julia 1.11.7 or later. Clone this repository
+and run the following from the repository root to install the Julia
+dependencies declared in `VMCBoseHubbard/Project.toml`:
 
-```julia 
-] activate .
-] instantiate
+```bash
+julia --project=VMCBoseHubbard -e 'using Pkg; Pkg.instantiate()'
 ```
 
-## Dependencies
-- Random
-- Statistics
-- LinearAlgebra
-- ProgressMeter
-- SpecialFunctions
-- LogExpFunctions
+If an existing checkout has an outdated local `Manifest.toml`, synchronize it
+before instantiating:
 
-To install the dependencies run the following command in a Julia REPL:
- 
-```julia 
-] add Random Statistics LinearAlgebra ProgressBars SpecialFunctions LogExpFunctions ArgParse Printf TimerOutputs
+```bash
+julia --project=VMCBoseHubbard -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
 ```
+
+For the optional Python visualization and analysis notebook, install Python
+and its `venv` module, then run:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Select the `.venv` Python interpreter as the notebook kernel in your editor.
 
 ## Usage
 
 In order to get a quick idea of the options, which the code accepts:
 ```bash
-julia pigsfli.jl --help
+julia --project=VMCBoseHubbard VMCBoseHubbard/main.jl --help
 ```
 
 ### Command Lines Options
@@ -117,67 +121,70 @@ julia pigsfli.jl --help
   after every update because a uniform shift is an unobservable normalization
   constant in the canonical ensemble.
 
-### Default-parameter study
+### Automatic CPU threading and reproducibility
 
-To measure autocorrelation and compare Stochastic Reconfiguration update sizes
-for the 1D `L = N = 16` system, run:
+`MC_integration` automatically distributes independent walkers across Julia's
+available compute threads, for both Gutzwiller and Jastrow wavefunctions.
+This applies to optimization sampling and final measurements. SR iterations,
+parameter updates, and convergence checks remain sequential.
 
-```bash
-julia --project=VMCBoseHubbard VMCBoseHubbard/examples/default_parameter_study.jl
-```
-
-The study covers `U/t = 1.0, 3.3578, 6.0` for both trial-state families. It
-writes a per-sweep energy series and a blocking analysis to
-`VMCBoseHubbard/data/studies/`, plus the SR energy, gradient, parameter, and
-applied-update history for initial learning rates `0.0025, 0.005, 0.01, 0.02`
-and per-iteration decay multipliers `0.998, 0.98, 0.95, 0.90`. The optimizer
-multiplies the learning rate by the chosen factor after each update and records
-the rate used at each iteration.
-The longer default run uses 262,144 measured autocorrelation sweeps per case,
-after 4,000 equilibration sweeps. The blocking analysis can therefore reach
-8,192-sweep blocks while retaining at least 16 blocks. SR is allowed up to 50
-iterations, with 10,000 MC steps and 50,000-sample (500-sweep) blocks per
-iteration, after 2,000 equilibration steps.
-The autocorrelation run uses the same initial parameters as the normal entry
-point (`kappa = 1` or all-zero Jastrow coefficients), after the configured
-equilibration; it does not optimize the wavefunction first.
-The autocorrelation block size is one sweep (one sample per walker); blocking
-then doubles the sweep block size and reports the energy SEM and integrated
-autocorrelation estimate at each level. Use the plateau in that estimate to
-assess whether the optimization block size is adequate. These budgets are
-intended to provide a more useful convergence comparison than the initial
-short run, but the outputs still need to demonstrate a plateau; if they do
-not, extend `--mc-steps` further.
-
-The run budgets, interaction, trial-state, and study mode can be overridden;
-use `--help` for the full option list. For example, isolate the autocorrelation
-run at the intermediate interaction with a longer chain:
+For example, start Julia with eight compute threads:
 
 ```bash
-julia --project=VMCBoseHubbard VMCBoseHubbard/examples/default_parameter_study.jl \
-  --autocorrelation-only --interaction 3.3578 --mc-steps 50000
+OPENBLAS_NUM_THREADS=1 julia --project=VMCBoseHubbard --threads=8 VMCBoseHubbard/main.jl --help
 ```
 
-The full default study now includes 96 SR trajectories (four initial rates by
-four decay multipliers for six trial-state/interaction cases). To focus on the
-decay comparison using two of the faster initial rates, run:
+The existing `--seed` option still works. Library callers can instead supply
+an explicit RNG to either `MC_integration` or `optimize_SR`:
+
+```julia
+using Random, VMCBoseHubbard
+
+lattice = Lattice1D(16)
+sys = System(1.0, 3.0, 16, lattice)
+wf = JastrowWavefunction(zeros(9))
+optimized, history = optimize_SR(sys, wf, 3; rng = Xoshiro(1234))
+```
+
+Each MC call seeds walker-owned random streams from the caller's RNG in a
+fixed order. With the same seed, inputs, Julia version, platform, and numerical
+environment (including BLAS settings), results and SR histories are identical
+across Julia thread counts. The new streams do **not** reproduce trajectories
+from the previous serial sampler, and bitwise agreement across different Julia
+versions or hardware is not guaranteed. Do not share one mutable RNG between
+concurrent independent calls.
+
+Threading does not increase the sampling budget or shorten equilibration.
+`num_MC_steps` still counts attempted moves per walker, and `block_size` still
+counts valid measurements in step-then-walker order. Block boundaries and
+error estimates do not depend on thread count. Sampling uses bounded temporary
+batches; returned block energies and optional optimization history still grow
+with the number of blocks/iterations. Walker-1 configuration output remains
+in step order.
+
+For a future single-node Slurm allocation on Isaac, request one process and
+multiple CPUs per task, then match Julia's compute threads to that allocation:
 
 ```bash
-julia --project=VMCBoseHubbard VMCBoseHubbard/examples/default_parameter_study.jl \
-  --updates-only --etas 0.01,0.02
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=8
+
+export JULIA_NUM_THREADS="$SLURM_CPUS_PER_TASK"
+export OPENBLAS_NUM_THREADS=1
+julia --project=VMCBoseHubbard VMCBoseHubbard/main.jl --help
 ```
 
-Or select decay factors explicitly with `--eta-decays`, for example
-`--eta-decays 0.998,0.98,0.95,0.90`. The Monte Carlo seed is reset for each
-schedule within a physical case so schedules start with the same random stream.
+Replace `--help` with the run arguments. Single-threaded BLAS is recommended
+when benchmarking this sampling-heavy workload to avoid oversubscription;
+the library does not change global BLAS settings. Measure fixed-work wall time
+at several thread counts rather than assuming linear scaling, especially for
+small systems or few walkers.
 
-This script records evidence for a default-parameter decision but does not
-change production defaults automatically. Compare convergence and uncertainty
-across interactions and trial states before adopting new settings.
-Use the [study analysis notebook](VMCBoseHubbard/examples/default_parameter_study_analysis.ipynb)
-to plot the energy traces, blocking estimates, and SR update histories. It
-automatically selects the newest study output directory; rerun its load and
-plotting cells to refresh while a study is still running.
+Pigsfli integration is separate: its pinned VMC dependency must be updated to
+use this implementation, and launchers that force `JULIA_NUM_THREADS=1` must
+be adjusted for a multithreaded priming job. Neither those launchers nor
+Pigsfli's cache/production-seed orchestration are changed here.
 
 ### Visualizing a random walk
 
@@ -188,11 +195,11 @@ The file starts with system-parameter metadata comments, then has a `step`
 column followed by one occupation column per site. This metadata is also shown
 as a title above the animation.
 
-With Python, NumPy, Matplotlib, and Pillow installed, create the occupation plot
+After installing the optional Python dependencies, create the occupation plot
 GIF in the same directory:
 
 ```bash
-python3 VMCBoseHubbard/visualize_walk.py path/to/walk_history.csv
+.venv/bin/python VMCBoseHubbard/visualize_walk.py path/to/walk_history.csv
 ```
 
 The script reads `parameters.dat` from the same directory to determine whether

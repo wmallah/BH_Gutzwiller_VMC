@@ -10,6 +10,16 @@ using Printf
 # Command line parsing
 # ============================================================
 
+"""
+Purpose:
+    Parse command-line arguments and validate the selected simulation configuration.
+
+Output:
+    - A dictionary of validated lattice, particle, Monte Carlo, optimization, and output settings.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function parse_commandline()
 
     s = ArgParseSettings()
@@ -216,6 +226,19 @@ end
 # Helper formatting
 # ============================================================
 
+"""
+Purpose:
+    Format a real-valued parameter for console or file output.
+
+Input:
+    - x: Parameter value.
+
+Output:
+    - A string containing the value rounded to six decimal places.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function format_param(x::Real)
     return string(round(x; digits = 6))
 end
@@ -225,6 +248,20 @@ end
 # Parameter file
 # ============================================================
 
+"""
+Purpose:
+    Write the simulation, optimization, and final-Monte-Carlo parameters to a file.
+
+Input:
+    - filepath: Output file path.
+    - args: Parsed command-line argument dictionary.
+
+Output:
+    - Writes a human-readable parameter file at `filepath`.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_parameters_file(
     filepath::String,
     args
@@ -283,6 +320,18 @@ end
 # Output helpers
 # ============================================================
 
+"""
+Purpose:
+    Write the average final energy and standard error for one U/t value.
+
+Input:
+    - filepath: Output file path.
+    - U_over_t: Interaction-to-hopping ratio.
+    - result: Final Monte Carlo result.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_energy_results(
     filepath::String,
     U_over_t::Float64,
@@ -303,6 +352,18 @@ function write_energy_results(
 end
 
 
+"""
+Purpose:
+    Write the kinetic and potential energy components for one U/t value.
+
+Input:
+    - filepath: Output file path.
+    - U_over_t: Interaction-to-hopping ratio.
+    - result: Final Monte Carlo result.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_energy_parts(
     filepath::String,
     U_over_t::Float64,
@@ -327,6 +388,18 @@ function write_energy_parts(
     end
 end
 
+"""
+Purpose:
+    Write shell-averaged density-density correlations and their standard errors.
+
+Input:
+    - filepath: Output file path.
+    - result: Final Monte Carlo result.
+    - lattice: Lattice used in the simulation.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_density_density_correlation(
     filepath::String,
     result,
@@ -350,6 +423,17 @@ function write_density_density_correlation(
 end
 
 
+"""
+Purpose:
+    Write the optimized Gutzwiller parameter.
+
+Input:
+    - filepath: Output file path.
+    - κ: Gutzwiller parameter.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_gutzwiller_parameter(
     filepath::String,
     κ::Float64
@@ -363,6 +447,17 @@ function write_gutzwiller_parameter(
 end
 
 
+"""
+Purpose:
+    Write the optimized Jastrow potentials by distance shell.
+
+Input:
+    - filepath: Output file path.
+    - vr: Jastrow potentials.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_jastrow_potentials(
     filepath::String,
     vr::Vector{Float64}
@@ -381,6 +476,17 @@ function write_jastrow_potentials(
 end
 
 
+"""
+Purpose:
+    Write the gradient history from stochastic reconfiguration optimization.
+
+Input:
+    - filepath: Output file path.
+    - history: Optimization history.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_sr_history(
     filepath::String,
     history
@@ -410,6 +516,17 @@ function write_sr_history(
 end
 
 
+"""
+Purpose:
+    Write the named optimization summary fields to a text file.
+
+Input:
+    - filepath: Output file path.
+    - summary: Optimization summary named tuple.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_optimization_summary(filepath::String, summary)
     open(filepath, "w") do io
         println(io, "# VMC optimization convergence summary")
@@ -419,6 +536,16 @@ function write_optimization_summary(filepath::String, summary)
     end
 end
 
+"""
+Purpose:
+    Print the named optimization summary fields to standard output.
+
+Input:
+    - summary: Optimization summary named tuple.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function print_optimization_summary(summary)
     println("\nVMC optimization summary:")
     for key in keys(summary)
@@ -430,6 +557,18 @@ end
 # Main
 # ============================================================
 
+"""
+Purpose:
+    Run the complete command-line Bose-Hubbard variational Monte Carlo workflow.
+
+Description:
+    Parse arguments, construct the lattice and trial state, optionally optimize
+    variational parameters, run the final Monte Carlo calculation, and write
+    requested simulation output files.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function main()
 
     to = TimerOutput()

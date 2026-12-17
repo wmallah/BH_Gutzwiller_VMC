@@ -1,12 +1,21 @@
 # moves.jl
 
-#=
-Purpose: calculate the log of the acceptance probability for the Gutzwiller trial state
-Input: n (system configuration), from (hop source site), to (hop target site), ψ (wavefunction)
-Output: log of the acceptance ratio between two nearest neighbor hop-connected system configurations for the Gutzwiller trial state
+"""
+Purpose:
+    Calculate the log acceptance probability for a particle hop in a Gutzwiller trial state.
+
+Input:
+    - n: System occupation configuration.
+    - from_site: Hop source site.
+    - to_site: Hop target site.
+    - ψ: Gutzwiller wavefunction.
+
+Output:
+    - The logarithm of the acceptance ratio for the proposed hop.
+
 Author: Will Mallah
-Last Updated: 02/12/26
-=#
+Last Modified: 12/17/2026
+"""
 function log_acceptance_ratio_gutzwiller(
     n::Vector{Int},
     from_site::Int,
@@ -21,14 +30,23 @@ function log_acceptance_ratio_gutzwiller(
     return log_ratio
 end
 
-#=
-Purpose: calculate the log of the acceptance probability for a Jastrow particle hop.
-Input: n (system configuration), from_site (hop source site), to_site (hop target site),
-       ψ (Jastrow wavefunction), shell_indices (matrix of lattice shell indices)
-Output: log of the acceptance ratio between two nearest neighbor hop-connected system configurations for the Jastrow trial state
+"""
+Purpose:
+    Calculate the log acceptance probability for a particle hop in a Jastrow trial state.
+
+Input:
+    - n: System occupation configuration.
+    - from_site: Hop source site.
+    - to_site: Hop target site.
+    - ψ: Jastrow wavefunction.
+    - shell_indices: Matrix of lattice distance-shell indices.
+
+Output:
+    - The logarithm of the acceptance ratio for the proposed hop.
+
 Author: Will Mallah
-Last Updated: 10/03/2026
-=#
+Last Modified: 12/17/2026
+"""
 function log_acceptance_ratio_jastrow(
     n::Vector{Int},
     from_site::Int,
