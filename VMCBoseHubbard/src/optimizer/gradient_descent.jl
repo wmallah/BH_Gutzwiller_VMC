@@ -1,32 +1,98 @@
 # gradient_descent.jl
 
 # ── Parameter helpers ──────────────────────────────────────────────────────────
-#=
-flatten_params:   extract the variational parameters as a plain Vector.
-unflatten_params: reconstruct a wavefunction from an updated parameter vector.
-                  Dispatch on the old wavefunction's type determines which
-                  constructor to call. Clamping is applied here for Gutzwiller
-                  so the optimizer loop itself stays type-agnostic.
-=#
 
+"""
+Purpose:
+    Extract the variational parameters from a Gutzwiller wavefunction as a plain vector.
+
+Input:
+    - wf: The Gutzwiller wavefunction.
+
+Output:
+    - A vector containing the κ parameter.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 flatten_params(wf::GutzwillerWavefunction) = [wf.κ]
+
+"""
+Purpose:
+    Extract a copy of the Jastrow variational parameters as a plain vector.
+
+Input:
+    - wf: The Jastrow wavefunction.
+
+Output:
+    - A copy of the real-space Jastrow parameter vector.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 flatten_params(wf::JastrowWavefunction)    = copy(wf.vr)
 
+
+"""
+Purpose:
+    Reconstruct a wavefunction from an updated parameter vector, clamping as necessary for Gutzwiller.
+
+Input:
+    - v: The updated parameter vector.
+    - ::GutzwillerWavefunction: The type of the original wavefunction.
+    - n_max: Maximum occupation number per site (used for Gutzwiller).
+
+Output:
+    - A new wavefunction object with parameters taken from `v`.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function unflatten_params(v::Vector{<:Real}, ::GutzwillerWavefunction, n_max::Int)
     κ = clamp(v[1], 1e-12, 10.0)
     return GutzwillerWavefunction(κ, n_max)
 end
 
+
+"""
+Purpose:
+    Reconstruct a Jastrow wavefunction from an updated parameter vector.
+
+Input:
+    - v: The updated parameter vector.
+    - ::JastrowWavefunction: The type of the original wavefunction.
+    - ::Int: Placeholder for compatibility with Gutzwiller signature.
+
+Output:
+    - A new Jastrow wavefunction object with parameters taken from `v`.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function unflatten_params(v::Vector{<:Real}, ::JastrowWavefunction, ::Int)
     return JastrowWavefunction(v)
 end
 
 
 # ── SNR helper ─────────────────────────────────────────────────────────────────
-#=
-Returns the signal-to-noise ratio |g_i| / σ(g_i) for each gradient component.
-A component is considered statistically resolved if snr[i] > z_grad.
-=#
+"""
+Purpose:
+    Compute the signal-to-noise ratio for each gradient component.
+
+Input:
+    - g: The gradient vector.
+    - SE_g: The standard error of each gradient component.
+    - zero_tol: Threshold below which a component is considered effectively zero (default: 1e-16).
+
+Output:
+    - A vector containing the signal-to-noise ratio for each component.
+      If SE_g[i] > zero_tol, snr[i] = |g[i]| / SE_g[i].
+      If SE_g[i] <= zero_tol and |g[i]| <= zero_tol, snr[i] = 0.
+      If SE_g[i] <= zero_tol and |g[i]| > zero_tol, snr[i] = Inf.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function snr_vector(g::Vector{Float64}, SE_g::Vector{Float64};
                     zero_tol::Float64 = 1e-16)
     snr = similar(g)
@@ -42,6 +108,21 @@ function snr_vector(g::Vector{Float64}, SE_g::Vector{Float64};
     return snr
 end
 
+
+"""
+Purpose:
+    Determine the maximum number of resolved gradient components allowed based on the total number of parameters and a specified fraction.
+
+Input:
+    - num_params: Total number of gradient components.
+    - max_fraction: Maximum fraction of components that can be considered resolved.
+
+Output:
+    - The maximum number of resolved gradient components allowed.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function max_resolved_gradient_components(num_params::Int, max_fraction::Float64)
     num_params >= 1 || throw(ArgumentError("num_params must be positive"))
     0.0 <= max_fraction <= 1.0 ||
@@ -51,6 +132,22 @@ function max_resolved_gradient_components(num_params::Int, max_fraction::Float64
     return num_params > 1 && max_fraction > 0.0 ? max(1, allowed) : allowed
 end
 
+
+"""
+Purpose:
+    Summarize the optimization process based on the history of iterations and the maximum allowed iterations.
+
+Input:
+    - history: A vector containing the history of optimization iterations.
+    - max_iters: The maximum number of iterations allowed.
+    - skipped: Boolean flag indicating if the optimization was skipped (default: false).
+
+Output:
+    - A named tuple containing the summary of the optimization process, including status, number of iterations, convergence information, energy metrics, and gradient resolution details.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function optimization_summary(history::AbstractVector, max_iters::Int; skipped::Bool = false)
     max_iters >= 1 || throw(ArgumentError("max_iters must be positive"))
 
@@ -117,41 +214,46 @@ end
 
 
 # ── Stochastic Reconfiguration optimizer ──────────────────────────────────────
-#=
-Minimizes the variational energy using the Stochastic Reconfiguration (SR)
-update rule:
-    Δv = η · (S + λI)⁻¹ · g
 
-where g is the energy gradient and S is the quantum geometric tensor (metric).
-Works for any Wavefunction subtype via flatten_params / unflatten_params dispatch.
+"""
+Purpose:
+    Optimize the wavefunction parameters using the stochastic reconfiguration (SR) method with gradient descent updates.
 
-Convergence is assessed over a rolling window. Criteria:
-    1. Only a small fraction of gradient components are statistically resolved.
-    2. The energy is flat over a rolling window AND the applied RMS parameter
-         step is small.
+Input:
+    - sys: The system being simulated.
+    - wf: The wavefunction to be optimized.
+    - n_max: Maximum number of particles or sites (depending on context).
+    - η: Learning rate for gradient descent updates.
+    - η_decay: Multiplicative learning-rate decay applied after each update.
+    - λ: Diagonal regularization of the quantum geometric tensor S.
+    - max_step: Hard clip on the RMS applied step.
+    - num_walkers: Number of Monte Carlo walkers.
+    - num_MC_steps: Number of Monte Carlo steps per iteration.
+    - num_equil_steps: Number of equilibration steps before measurement.
+    - block_size: Block size for Monte Carlo averaging.
+    - z_grad: SNR threshold for a gradient component to be considered resolved.
+    - max_resolved_fraction: Maximum allowed fraction of resolved gradient components.
+    - z_energy: Multiplier for the combined SEM energy plateau threshold.
+    - step_atol: Absolute RMS applied-step tolerance.
+    - step_rtol: Relative RMS applied-step tolerance.
+    - energy_window: Number of recent energies used for the plateau test.
+    - required_hits: Qualifying iterations required within the energy window.
+    - min_iters: Minimum iterations before convergence is checked.
+    - max_iters: Hard iteration cap.
+    - rng: Random number generator for Monte Carlo sampling.
 
-The gradient fraction avoids an all-components test whose false-positive rate
-gets worse as the number of parameters grows. The energy window uses the
-reported Monte Carlo uncertainties, while the step criterion uses the actual
-possibly clipped update.
+Output:
+    - A named tuple containing the optimization history, energy history, energy error history, and quality history.
+    - The final convergence status as a boolean.
+    - The final energy and its error if available.
+    - The final quality flag indicating if the last iteration met the required criteria.
 
-kwargs
-------
-η              : learning rate
-η_decay        : multiplicative learning-rate decay applied after each update
-λ              : diagonal regularization of S
-max_step       : hard clip on ||Δv||; useful for Gutzwiller to avoid large
-                 steps early in optimization (set to Inf to disable)
-z_grad         : SNR threshold for a gradient component to be "resolved"
-max_resolved_fraction : largest allowed resolved-gradient fraction
-z_energy        : multiplier on the combined SEM energy plateau threshold
-step_atol       : absolute RMS applied-step tolerance
-step_rtol       : relative RMS applied-step tolerance
-energy_window   : number of recent energies used for the plateau test
-required_hits   : qualifying iterations required within the energy window
-min_iters      : minimum iterations before convergence is checked
-max_iters      : hard iteration cap
-=#
+Author: Will Mallah & GPT-6.1 Sol
+Last Modified: 12/17/2026
+
+Description:
+    This function performs optimization of the wavefunction parameters using the stochastic reconfiguration (SR) method combined with gradient descent updates. It iteratively updates the parameters based on Monte Carlo sampling, monitors convergence criteria, and applies regularization and step-size controls to ensure stable optimization. The function returns detailed histories of the optimization process along with the final convergence status and energy estimates.
+"""
 function optimize_SR(sys::System,
                      wf::Wavefunction,
                      n_max::Int;
@@ -171,7 +273,8 @@ function optimize_SR(sys::System,
                      energy_window   ::Int     = 5,
                      required_hits   ::Int     = 4,
                      min_iters       ::Int     = 10,
-                     max_iters       ::Int     = 200)
+                     max_iters       ::Int     = 200,
+                     rng             ::AbstractRNG = Random.default_rng())
 
     history = NamedTuple[]
     energy_history = Float64[]
@@ -197,7 +300,8 @@ function optimize_SR(sys::System,
                                 num_walkers     = num_walkers,
                                 num_MC_steps    = num_MC_steps,
                                 num_equil_steps = num_equil_steps,
-                                block_size      = block_size)
+                                block_size      = block_size,
+                                rng             = rng)
 
         E    = result.mean_energy
         err  = result.sem_energy

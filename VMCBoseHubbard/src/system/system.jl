@@ -1,11 +1,18 @@
 # system.jl
 
-#=
-Purpose: store system parameters and other system information 
-Input: t (hopping amplitude), U (interaction strength), N (total number of particles), lattice (lattice struct)
+"""
+Purpose:
+    Store the physical parameters and lattice of a Bose-Hubbard system.
+
+Fields:
+    - t: Hopping amplitude.
+    - U: On-site interaction strength.
+    - N: Total number of particles.
+    - lattice: Lattice geometry used by the system.
+
 Author: Will Mallah
-Last Updated: 05/22/2026
-=#
+Last Modified: 12/17/2026
+"""
 struct System{T <: Real}
     t::T
     U::T

@@ -1,10 +1,28 @@
 # MC_integration.jl
 
-# ── Results struct ─────────────────────────────────────────────────────────────
 """
-Stores all outputs from a VMC run.
-  energies: vector of per-block mean energies, used for autocorrelation diagnostics.
-  gradient/metric: used directly by optimize_SR.
+Purpose:
+    - Stores all the results we need from the Monte Carlo loop
+
+Fields:
+    - mean_energy: The average energy of the system.
+    - sem_energy: The standard error of the mean energy.
+    - mean_kinetic: The average kinetic energy.
+    - sem_kinetic: The standard error of the mean kinetic energy.
+    - mean_potential: The average potential energy.
+    - sem_potential: The standard error of the mean potential energy.
+    - mean_density_density_corr: The average density-density correlation.
+    - sem_density_density_corr: The standard error of the mean density-density correlation.
+    - gradient: The gradient of the energy.
+    - gradient_standard_error: The standard error of the gradient.
+    - metric: The SR metric.
+    - num_samples: The number of samples.
+    - acceptance_ratio: The acceptance ratio.
+    - energies: The per-block energies.
+    - num_failed_moves: The number of failed moves.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
 """
 struct VMCResults
     mean_energy                 ::Float64
@@ -26,6 +44,22 @@ end
 
 
 # ── Walker validation ──────────────────────────────────────────────────────────
+"""
+Purpose:
+    - Validates a walker configuration.
+
+Input:
+    - n: The occupation numbers of the walker.
+    - n_max: The maximum allowed occupation per site.
+
+Output:
+    - Returns true if the walker is valid, false otherwise.
+    - Issues warnings if the walker contains NaN, Inf, or out-of-bounds occupations.
+
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function check_and_warn_walker(n::Vector{Int}, n_max::Int)
     any(isnan, n)                    && (@warn "Walker contains NaN: $n";                   return false)
     any(isinf, n)                    && (@warn "Walker contains Inf: $n";                   return false)
@@ -34,21 +68,57 @@ function check_and_warn_walker(n::Vector{Int}, n_max::Int)
 end
 
 
-# Seems like this is unnecessary [CHECK]
-# ── Walker struct (Jastrow only) ───────────────────────────────────────────────
+# ── Walker struct and initialization ──────────────────────────────────────
+
+"""
+Purpose:
+    - Represents a walker in the Monte Carlo simulation.
+
+Fields:
+    - n: The occupation numbers of the walker.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 mutable struct Walker
     n      ::Vector{Int}
 end
 
-function initialize_walker(n::Vector{Int}, wf::JastrowWavefunction)
+
+"""
+Purpose:
+    - Initialize a walker with a given occupation vector.
+
+Input:
+    - n: The occupation numbers of the walker.
+
+Output:
+    - Returns a Walker object with its occupation vector set to a copy of n.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
+function initialize_walker(n::Vector{Int})
     return Walker(copy(n))
 end
 
 
-# ── Shared helper ──────────────────────────────────────────────────────────────
+# ── Helper functions ──────────────────────────────────────────────────────────────
 """
-Returns a near-uniform configuration with N particles on M sites,
-with any remainder particles placed on the first sites.
+Purpose:
+    - Generate a near-uniform ground state configuration for N particles on M sites.
+
+Input:
+    - N: Total number of particles.
+    - M: Total number of sites.
+    - n_max: Maximum allowed occupation per site.
+
+Output:
+    - Returns a vector of length M representing the occupation numbers of each site.
+    - Distributes particles as evenly as possible, placing any remainder on the first sites.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
 """
 function ground_state_configuration(N::Int, M::Int, n_max::Int)
     N > M * n_max && error("Impossible: N > M * n_max")
@@ -60,6 +130,21 @@ function ground_state_configuration(N::Int, M::Int, n_max::Int)
 end
 
 
+"""
+Purpose:
+    - Write the header for a configuration history file.
+
+Input:
+    - io: An IO object to write to.
+    - num_sites: Total number of sites.
+    - metadata: A dictionary of metadata key-value pairs.
+
+Output:
+    - Writes the header lines to the IO object, including metadata and column names.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 function write_configuration_history_header(
     io::IO,
     num_sites::Int,
@@ -71,16 +156,315 @@ function write_configuration_history_header(
     println(io, join(["step"; ["site_$i" for i in 1:num_sites]], ","))
 end
 
-function write_configuration_snapshot(io::IO, step::Int, n::Vector{Int})
+
+"""
+Purpose:
+    - Write a snapshot of the current configuration to the history file.
+
+Input:
+    - io: An IO object to write to.
+    - step: The current Monte Carlo step.
+    - n: The occupation vector of the walker.
+
+Output:
+    - Writes a line to the IO object with the step number and occupation numbers.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
+
+
+function write_configuration_snapshot(io::IO, step::Int, n::AbstractVector{Int})
     println(io, step, ",", join(n, ","))
+end
+
+
+"""
+Purpose:
+    - Validate Monte Carlo integration sampling and blocking parameters.
+
+Input:
+    - num_walkers: Number of independent walkers.
+    - num_MC_steps: Number of Monte Carlo steps.
+    - num_equil_steps: Number of equilibration steps.
+    - block_size: Number of valid measurements in each complete block.
+
+Output:
+    - Throws `ArgumentError` if a parameter is outside its valid range.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
+function _validate_mc_parameters(num_walkers::Int, num_MC_steps::Int,
+                                 num_equil_steps::Int, block_size::Int)
+    num_walkers >= 1 ||
+        throw(ArgumentError("num_walkers must be positive"))
+    num_MC_steps >= 0 ||
+        throw(ArgumentError("num_MC_steps must be non-negative"))
+    num_equil_steps >= 0 ||
+        throw(ArgumentError("num_equil_steps must be non-negative"))
+    block_size >= 1 ||
+        throw(ArgumentError("block_size must be positive"))
+    return nothing
+end
+
+
+"""
+Purpose:
+    - Create a measurement buffer for storing Monte Carlo simulation data.
+
+Input:
+    - num_walkers: Number of walkers in the simulation.
+    - num_MC_steps: Total number of Monte Carlo steps.
+    - num_equil_steps: Number of equilibration steps.
+    - block_size: Size of the measurement block.
+    - num_params: Number of variational parameters.
+    - num_corr: Number of correlation functions.
+    - num_sites: Number of lattice sites.
+    - save_history: Boolean indicating whether to save configuration history.
+
+Output:
+    - Returns a named tuple containing preallocated arrays for energy, derivatives,
+      correlations, accepted moves, and history.
+
+Author: GPT-6.1 Sol
+Last Modified: 12/17/2026
+
+Description:
+    Preallocate reusable arrays for one batch of walker measurements rather than
+    storing the entire run or synchronizing shared statistical sums after every
+    measurement. Each walker writes to its own assigned slots while sampling in
+    parallel. After the batch finishes, the calling task accumulates measurements
+    in a fixed step-then-walker order before reusing the arrays for the next batch.
+    This avoids locks around shared sums and keeps accumulation order independent
+    of thread scheduling.
+
+    The batch contains at most 64 steps per walker, targeting at most 8192 sample
+    slots unless the walker count itself exceeds 8192. Temporary buffer capacity
+    depends on walker count and measurement dimensions, not total run length or
+    thread count. A computational batch is separate from a statistical block;
+    block_size still counts valid measurements and blocks may span batches.
+
+    Batching trades temporary memory and a serial accumulation phase for less
+    synchronization overhead. It is not guaranteed to outperform every parallel
+    reduction scheme. In particular, Jastrow metric accumulation costs O(P^2)
+    per sample for P parameters and can limit scaling. If profiling identifies
+    this bottleneck, fixed logical blocks could be accumulated in parallel and
+    merged deterministically without making block definitions depend on threads.
+"""
+function _measurement_buffer(num_walkers, num_MC_steps, num_equil_steps, block_size,
+                             num_params, num_corr, num_sites, save_history)
+
+    # Bound temporary storage independently of run length and thread count.
+    steps = min(64, max(1, fld(8192, num_walkers)))
+    samples = steps * num_walkers
+    return (;
+        steps,
+        energy = Matrix{Float64}(undef, 3, samples),
+        derivatives = Matrix{Float64}(undef, num_params, samples),
+        correlations = zeros(num_corr, samples),
+        accepted = zeros(Int, num_walkers),
+        history = Matrix{Int}(undef, save_history ? num_sites : 0, steps),
+    )
+end
+
+
+"""
+Purpose:
+    - Compute the log acceptance ratio for a proposed move of a particle between sites.
+
+Input:
+    - n: Current occupation numbers.
+    - from: Source site index.
+    - to: Destination site index.
+    - wf: Wavefunction object (Gutzwiller or Jastrow).
+    - shells: Shell information for Jastrow wavefunction (ignored for Gutzwiller).
+
+Output:
+    - Returns the logarithm of the acceptance ratio for the proposed move.
+
+Author: GPT-6.1 Sol
+Last Modified: 12/17/2026
+"""
+_move_ratio(n, from, to, wf::GutzwillerWavefunction, shells) =
+    log_acceptance_ratio_gutzwiller(n, from, to, wf)
+_move_ratio(n, from, to, wf::JastrowWavefunction, shells) =
+    log_acceptance_ratio_jastrow(n, from, to, wf, shells)
+
+
+"""
+Purpose:
+    - Measure a single sample for the given walker and store it in the buffer.
+
+Input:
+    - buffer: Measurement buffer.
+    - slot: Slot index in the buffer.
+    - n: Current occupation numbers.
+    - wf: Wavefunction object (Gutzwiller or Jastrow).
+    - sys: System object.
+    - n_max: Maximum occupation number.
+    - shells: Shell information for Jastrow wavefunction (ignored for Gutzwiller).
+
+Output:
+    - Updates the measurement buffer with the computed energy and derivatives.
+
+Author: GPT-6.1 Sol
+Last Modified: 12/17/2026
+"""
+
+function _measure_sample!(buffer, slot, n, wf::GutzwillerWavefunction, sys, n_max, shells)
+    E, T, V = local_energy_gutzwiller(n, wf, sys, n_max)
+    buffer.energy[:, slot] .= (E, T, V)
+    if isfinite(E)
+        buffer.derivatives[1, slot] = logpsi_derivative_gutzwiller(n)
+    end
+end
+
+function _measure_sample!(buffer, slot, n, wf::JastrowWavefunction, sys, n_max, shells)
+    E, T, V = local_energy_jastrow(n, sys, n_max, wf, shells)
+    buffer.energy[:, slot] .= (E, T, V)
+    if isfinite(E)
+        buffer.derivatives[:, slot] .= _logpsi_derivatives_jastrow(n, shells)
+    end
+end
+
+
+"""
+Purpose:
+    - Sample a single walker over a batch of Monte Carlo steps.
+
+Input:
+    - buffer: Measurement buffer.
+    - i: Walker index.
+    - walkers: Array of walker objects.
+    - rngs: Array of random number generators.
+    - sys: System object.
+    - wf: Wavefunction object (Gutzwiller or Jastrow).
+    - n_max: Maximum occupation number.
+    - shells: Shell information for Jastrow wavefunction (ignored for Gutzwiller).
+    - pair_counts: Pair counts for correlation measurements.
+    - first_step: First Monte Carlo step.
+    - last_step: Last Monte Carlo step.
+    - equil_steps: Number of equilibration steps.
+
+Output:
+    - Updates the measurement buffer with the sampled data.
+
+Author: GPT-6.1 Sol
+Last Modified: 12/17/2026
+"""
+function _sample_walker_batch!(buffer, i, walkers, rngs, sys, wf, n_max,
+                              shells, pair_counts, first_step, last_step, equil_steps)
+    n = walkers[i].n
+    rng = rngs[i]
+    num_walkers = length(walkers)
+    accepted = 0
+    for step in first_step:last_step
+        from = rand(rng, eachindex(n))
+        to = rand(rng, sys.lattice.neighbors[from])
+        if n[from] > 0 && n[to] < n_max && from != to
+            log_ratio = _move_ratio(n, from, to, wf, shells)
+            if isfinite(log_ratio) && log(rand(rng)) < log_ratio
+                n[from] -= 1
+                n[to] += 1
+                accepted += 1
+            end
+        end
+        offset = step - first_step + 1
+        if i == 1 && size(buffer.history, 1) > 0
+            buffer.history[:, offset] .= n
+        end
+        if step > equil_steps
+            slot = (offset - 1) * num_walkers + i
+            _measure_sample!(buffer, slot, n, wf, sys, n_max, shells)
+            if size(buffer.correlations, 1) > 0 && isfinite(buffer.energy[1, slot])
+                buffer.correlations[:, slot] .=
+                    _local_density_density_correlation(n, shells, pair_counts)
+            end
+        end
+    end
+    buffer.accepted[i] = accepted
+    return nothing
+end
+
+
+"""
+Purpose:
+    - Samples all walkers in the batch over the specified Monte Carlo steps.
+    - Supports both single-threaded and multi-threaded execution.
+    - Updates the measurement buffer with the sampled data.
+
+Input:
+    - buffer: Measurement buffer to store sampled data.
+    - walkers: Array of walker configurations.
+    - rngs: Array of random number generators for each walker.
+    - sys: System object containing lattice and particle information.
+    - wf: Wavefunction object (GutzwillerWavefunction).
+    - n_max: Maximum occupation number per site.
+    - shells: Lattice shell indices for Jastrow calculations.
+    - pair_counts: Precomputed pair counts for correlation measurements.
+    - first_step: First Monte Carlo step to sample.
+    - last_step: Last Monte Carlo step to sample.
+    - equil_steps: Number of equilibration steps before measurements begin.
+
+Output:
+    - Updates the measurement buffer with sampled energies, correlations, and other observables.
+    - Returns nothing.
+
+Author: GPT-6.1 Sol
+Last Modified: 12/17/2026
+"""
+function _sample_batch!(buffer, walkers, rngs, sys, wf, n_max, shells, pair_counts,
+                       first_step, last_step, equil_steps)
+    if Threads.nthreads(:default) == 1 || length(walkers) == 1
+        for i in eachindex(walkers)
+            _sample_walker_batch!(buffer, i, walkers, rngs, sys, wf, n_max,
+                                 shells, pair_counts, first_step, last_step, equil_steps)
+        end
+    else
+        Threads.@threads :dynamic for i in eachindex(walkers)
+            _sample_walker_batch!(buffer, i, walkers, rngs, sys, wf, n_max,
+                                 shells, pair_counts, first_step, last_step, equil_steps)
+        end
+    end
+    return nothing
 end
 
 
 # ── MC integration: Gutzwiller ─────────────────────────────────────────────────
 """
-Performs canonical-ensemble MC for a Gutzwiller wavefunction.
-Measurements begin after num_equil_steps to allow the walkers to thermalize.
-Blocking is used throughout to obtain SEMs that account for autocorrelation.
+Purpose:
+    - Performs canonical-ensemble Monte Carlo integration for a Gutzwiller wavefunction.
+    - Supports multi-threaded execution with independent walker streams.
+    - Measures energies, correlations, and other observables after equilibration.
+    - Uses blocking to compute standard errors of the mean (SEM) accounting for autocorrelation.
+
+Input:
+    - sys: System object containing lattice and particle information.
+    - wf: Gutzwiller wavefunction object.
+    - n_max: Maximum occupation number per site.
+    - final_run: Boolean indicating if this is the final run (affects correlation measurements).
+    - num_walkers: Number of walkers to simulate.
+    - num_MC_steps: Total number of Monte Carlo steps.
+    - num_equil_steps: Number of equilibration steps before measurements begin.
+    - block_size: Number of valid samples per block for SEM calculation.
+    - configuration_history: IO object to store configuration history (optional).
+    - configuration_metadata: Metadata for configuration history (optional).
+    - rng: Random number generator for seeding walker streams.
+
+Output:
+    - Returns a result object containing energies, correlations, and other observables.
+    - Updates the configuration history if provided.
+
+Author: Will Mallah & GPT-6.1 Sol
+Last Modified: 12/17/2026
+
+Description:
+    Walkers automatically use available Julia compute threads. `rng` seeds independent
+    walker streams; seeded results are identical across thread counts in the same
+    Julia/numerical environment, but differ from the legacy serial random stream.
+    `block_size` counts valid samples in step-then-walker order, not steps per thread.
+    The caller's RNG advances deterministically and must not be shared concurrently.
 """
 function MC_integration(sys::System,
                         wf::GutzwillerWavefunction,
@@ -91,22 +475,30 @@ function MC_integration(sys::System,
                         num_equil_steps ::Int = 5000,
                         block_size      ::Int = 200,
                         configuration_history::Union{Nothing,IO} = nothing,
-                        configuration_metadata::AbstractDict{String,String} = Dict{String,String}())
+                        configuration_metadata::AbstractDict{String,String} = Dict{String,String}(),
+                        rng::AbstractRNG = Random.default_rng())
+
+    _validate_mc_parameters(num_walkers, num_MC_steps, num_equil_steps, block_size)
 
     M = length(sys.lattice.neighbors)
     N = sys.N
     shell_indices = lattice_shell_indices(sys.lattice)
     shell_pair_counts = _nonzero_shell_pair_counts(shell_indices)
     correlation_shell_count = length(shell_pair_counts)
+    buffer = _measurement_buffer(num_walkers, num_MC_steps, num_equil_steps, block_size,
+                                 1, final_run ? correlation_shell_count : 0,
+                                 M, configuration_history !== nothing)
+    rngs = [Xoshiro(rand(rng, UInt64)) for _ in 1:num_walkers]
 
     configuration_history !== nothing && num_walkers < 1 &&
         throw(ArgumentError("Configuration history requires at least one walker"))
-    walkers = [ground_state_configuration(N, M, n_max) for _ in 1:num_walkers]
+    walkers = [initialize_walker(ground_state_configuration(N, M, n_max))
+               for _ in 1:num_walkers]
     if configuration_history !== nothing
         write_configuration_history_header(
             configuration_history, M, configuration_metadata
         )
-        write_configuration_snapshot(configuration_history, 0, walkers[1])
+        write_configuration_snapshot(configuration_history, 0, walkers[1].n)
     end
 
     # ── Block accumulators ────────────────────────────────────────────────────
@@ -132,52 +524,30 @@ function MC_integration(sys::System,
     num_samples = 0;  num_accepted_moves = 0;  num_failed_moves = 0
 
     # ── Monte Carlo loop ──────────────────────────────────────────────────────
-    @showprogress enabled=true "Running Gutzwiller VMC..." for step in 1:num_MC_steps
-        for i in 1:num_walkers
-            n = walkers[i]
-
-            # Determine the source site by randomly selecting number 1 to M
-            from = rand(1:M)
-
-            # Determine reciever site by randomly selecting from neighbors of source site
-            to = rand(sys.lattice.neighbors[from])
-
-            # Ensure move is physical
-            move_valid = (n[from] > 0) && (n[to] < n_max)
-
-            # If move is physical, calculate acceptance ratio
-            if move_valid && from != to
-                log_ratio = log_acceptance_ratio_gutzwiller(n, from, to, wf)
-
-                if isfinite(log_ratio) && log(rand()) < log_ratio
-                    n[from] -= 1;  n[to] += 1
-                    num_accepted_moves += 1
-                else
-                    num_failed_moves += 1
-                end
-            else
-                num_failed_moves += 1
-            end
-
+    @showprogress enabled=true desc="Running Gutzwiller VMC..." for first_step in 1:buffer.steps:num_MC_steps
+        last_step = min(first_step + buffer.steps - 1, num_MC_steps)
+        _sample_batch!(buffer, walkers, rngs, sys, wf, n_max, shell_indices,
+                      shell_pair_counts, first_step, last_step, num_equil_steps)
+        accepted = sum(buffer.accepted)
+        num_accepted_moves += accepted
+        num_failed_moves += (last_step - first_step + 1) * num_walkers - accepted
+        for step in first_step:last_step, i in 1:num_walkers
+            offset = step - first_step + 1
             if configuration_history !== nothing && i == 1
-                write_configuration_snapshot(configuration_history, step, n)
+                write_configuration_snapshot(configuration_history, step, @view buffer.history[:, offset])
             end
-
+            slot = (offset - 1) * num_walkers + i
             # ── Measurements ─────────────────────────────────────────────────
             if step > num_equil_steps
-                E, T, V = local_energy_gutzwiller(n, wf, sys, n_max)
+                E, T, V = @view buffer.energy[:, slot]
                 if isfinite(E)
                     block_sum_E += E;  block_sum_T += T;  block_sum_V += V
                     if final_run
-                        density_density_corr =
-                            _local_density_density_correlation(n, shell_indices, shell_pair_counts)
-                        block_sum_density_density_corr .+= density_density_corr
-                    else
-                        density_density_corr = zeros(Float64, correlation_shell_count)
+                        block_sum_density_density_corr .+= @view buffer.correlations[:, slot]
                     end
                     block_count += 1
 
-                    O = logpsi_derivative_gutzwiller(n)
+                    O = buffer.derivatives[1, slot]
 
                     block_sum_O  += O
                     block_sum_EO += E * O
@@ -268,9 +638,38 @@ end
 
 # ── MC integration: Jastrow ────────────────────────────────────────────────────
 """
-Performs canonical-ensemble MC for a real-space Jastrow wavefunction.
-Gradient and metric are Nv-dimensional (one component per Jastrow coefficient).
-Only completed blocks contribute to the gradient and metric estimates.
+Purpose:
+    - Performs canonical-ensemble MC for a real-space Jastrow wavefunction.
+    - Computes energy, gradient, and correlation function estimates.
+    - Supports automatic walker threading and explicit RNG streams for reproducibility.
+    - Supports blocking of measurements for error estimation.
+
+Input:
+    - sys: The system object containing lattice and particle information.
+    - wf: The Jastrow wavefunction object.
+    - n_max: Maximum occupation number per site.
+    - final_run: Boolean flag indicating if this is the final run (default: false).
+    - num_walkers: Number of Monte Carlo walkers (default: 200).
+    - num_MC_steps: Number of Monte Carlo steps per walker (default: 30000).
+    - num_equil_steps: Number of equilibration steps (default: 5000).
+    - block_size: Size of measurement blocks for error estimation (default: 200).
+    - configuration_history: IO object for writing configuration history (default: nothing).
+    - configuration_metadata: Metadata dictionary for configuration history (default: empty Dict).
+    - rng: Random number generator (default: Random.default_rng()).
+
+Output:
+    - Returns a `VMCResults` object containing energy, gradient, correlation function estimates, and related statistics.
+    - Updates the configuration history if `configuration_history` is provided.
+
+Author: Will Mallah & GPT-6.1 Sol
+Last Modified: 12/17/2026
+
+Description:
+    Walkers automatically use available Julia compute threads. `rng` seeds independent
+    walker streams; seeded results are identical across thread counts in the same
+    Julia/numerical environment, but differ from the legacy serial random stream.
+    `block_size` counts valid samples in step-then-walker order, not steps per thread.
+    The caller's RNG advances deterministically and must not be shared concurrently.
 """
 function MC_integration(sys::System,
                         wf::JastrowWavefunction,
@@ -281,7 +680,10 @@ function MC_integration(sys::System,
                         num_equil_steps ::Int = 5000,
                         block_size      ::Int = 200,
                         configuration_history::Union{Nothing,IO} = nothing,
-                        configuration_metadata::AbstractDict{String,String} = Dict{String,String}())
+                        configuration_metadata::AbstractDict{String,String} = Dict{String,String}(),
+                        rng::AbstractRNG = Random.default_rng())
+
+    _validate_mc_parameters(num_walkers, num_MC_steps, num_equil_steps, block_size)
 
     M  = length(sys.lattice.neighbors)
     N  = sys.N
@@ -292,10 +694,14 @@ function MC_integration(sys::System,
     shell_count = maximum(shell_indices)
     Nv == shell_count ||
         throw(DimensionMismatch("Jastrow parameter count must match the lattice distance-shell count"))
+    buffer = _measurement_buffer(num_walkers, num_MC_steps, num_equil_steps, block_size,
+                                 Nv, final_run ? correlation_shell_count : 0,
+                                 M, configuration_history !== nothing)
+    rngs = [Xoshiro(rand(rng, UInt64)) for _ in 1:num_walkers]
 
     configuration_history !== nothing && num_walkers < 1 &&
         throw(ArgumentError("Configuration history requires at least one walker"))
-    walkers = [initialize_walker(ground_state_configuration(N, M, n_max), wf)
+    walkers = [initialize_walker(ground_state_configuration(N, M, n_max))
                for _ in 1:num_walkers]
     if configuration_history !== nothing
         write_configuration_history_header(
@@ -326,54 +732,33 @@ function MC_integration(sys::System,
     num_samples_used = 0;  num_accepted_moves = 0;  num_failed_moves = 0
 
     # ── Monte Carlo loop ──────────────────────────────────────────────────────
-    @showprogress enabled=true "Running Jastrow VMC..." for step in 1:num_MC_steps
-        for (walker_index, w) in enumerate(walkers)
-            n    = w.n
-
-            # Determine the source site by randomly selecting number 1 to M
-            from = rand(1:M)
-
-            # Determine reciever site by randomly selecting from neighbors of source site
-            to = rand(sys.lattice.neighbors[from])
-
-            # Ensure move is physical
-            move_valid = (n[from] > 0) && (n[to] < n_max)
-
-            # If move is physical, calculate acceptance ratio
-            if move_valid && from != to
-                log_ratio =
-                    log_acceptance_ratio_jastrow(n, from, to, wf, shell_indices)
-
-                if isfinite(log_ratio) && log(rand()) < log_ratio
-                    n[from]  -= 1;  n[to] += 1
-                    num_accepted_moves += 1
-                else
-                    num_failed_moves += 1
-                end
-            else
-                num_failed_moves += 1
-            end
-
+    @showprogress enabled=true desc="Running Jastrow VMC..." for first_step in 1:buffer.steps:num_MC_steps
+        last_step = min(first_step + buffer.steps - 1, num_MC_steps)
+        _sample_batch!(buffer, walkers, rngs, sys, wf, n_max, shell_indices,
+                      shell_pair_counts, first_step, last_step, num_equil_steps)
+        accepted = sum(buffer.accepted)
+        num_accepted_moves += accepted
+        num_failed_moves += (last_step - first_step + 1) * num_walkers - accepted
+        for step in first_step:last_step, walker_index in 1:num_walkers
+            offset = step - first_step + 1
             if configuration_history !== nothing && walker_index == 1
-                write_configuration_snapshot(configuration_history, step, n)
+                write_configuration_snapshot(configuration_history, step, @view buffer.history[:, offset])
             end
-
+            slot = (offset - 1) * num_walkers + walker_index
             # ── Measurements ─────────────────────────────────────────────────
             if step > num_equil_steps
-                E, T, V = local_energy_jastrow(w.n, sys, n_max, wf, shell_indices)
-                if final_run
-                    density_density_corr =
-                        _local_density_density_correlation(w.n, shell_indices, shell_pair_counts)
-                else
-                    density_density_corr = zeros(Float64, correlation_shell_count)
-                end
+                E, T, V = @view buffer.energy[:, slot]
                 if isfinite(E)
-                    O = _logpsi_derivatives_jastrow(w.n, shell_indices)
+                    O = @view buffer.derivatives[:, slot]
 
                     block_sum_E  += E;  block_sum_T  += T;  block_sum_V  += V
-                    block_sum_density_density_corr  .+= density_density_corr
+                    if final_run
+                        block_sum_density_density_corr .+= @view buffer.correlations[:, slot]
+                    end
                     block_sum_O  .+= O
-                    block_sum_OO .+= O * O'
+                    for j in 1:Nv, k in 1:Nv
+                        block_sum_OO[k, j] += O[k] * O[j]
+                    end
                     block_sum_EO .+= E .* O
                     block_count  += 1
 

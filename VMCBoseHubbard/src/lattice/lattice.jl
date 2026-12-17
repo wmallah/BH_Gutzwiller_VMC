@@ -1,12 +1,24 @@
+"""
+Purpose:
+    Define the common abstract interface for periodic lattice implementations.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 abstract type AbstractLattice end
 
 # ─── Lattice Types ─────────────────────────────────────────
 
 """
-Purpose: store information about 1D lattice
-Input: lattice size, list of neighbors
+Purpose:
+    Store the size and nearest-neighbor connectivity of a 1D lattice.
+
+Fields:
+    - L: Number of lattice sites.
+    - neighbors: Vector of neighbor lists, indexed by site.
+
 Author: Will Mallah
-Last Updated: 07/04/25
+Last Modified: 12/17/2026
 """
 struct Lattice1D <: AbstractLattice
     L::Int
@@ -15,12 +27,21 @@ end
 
 
 """
-Purpose: generate lattice for 1D system
-Input: size of lattice (number of sites), boolean value defaulted to true for periodic boundary conditions
-Output: struct containing lattice information
+Purpose:
+    Construct a 1D lattice with periodic or open-boundary behavior.
+
+Input:
+    - L: Number of lattice sites.
+    - periodic: Whether to wrap the ends of the lattice (default: true).
+
+Output:
+    - A `Lattice1D` object containing the lattice size and neighbor lists.
+
 Author: Will Mallah
-Last Updated: 07/04/25
-To-Do: implement open boundary conditions
+Last Modified: 12/17/2026
+
+Notes:
+    - Open boundary conditions are not implemented yet.
 """
 function Lattice1D(L::Int; periodic::Bool=true)
     if periodic
@@ -41,10 +62,16 @@ end
 
 
 """
-Purpose: store information about 2D lattice
-Input: Lx, Ly, list of neighbors
+Purpose:
+    Store the dimensions and nearest-neighbor connectivity of a 2D lattice.
+
+Fields:
+    - Lx: Number of lattice sites along x.
+    - Ly: Number of lattice sites along y.
+    - neighbors: Vector of neighbor lists, indexed by site.
+
 Author: Will Mallah
-Last Updated: 07/04/25
+Last Modified: 12/17/2026
 """
 struct Lattice2D <: AbstractLattice
     Lx::Int
@@ -54,11 +81,22 @@ end
 
 
 """
-Purpose: generate lattice for 2D system
-Input: Lx, Ly, boolean value defaulted to true for periodic boundary conditions (periodic)
-Output: struct containing lattice information
+Purpose:
+    Construct a 2D lattice with periodic or open-boundary behavior.
+
+Input:
+    - Lx: Number of lattice sites along x.
+    - Ly: Number of lattice sites along y.
+    - periodic: Whether to wrap both lattice directions (default: true).
+
+Output:
+    - A `Lattice2D` object containing the lattice dimensions and neighbor lists.
+
 Author: Will Mallah
-Last Updated: 10/02/2026
+Last Modified: 12/17/2026
+
+Notes:
+    - Open boundary conditions are not implemented yet.
 """
 function Lattice2D(Lx::Int, Ly::Int; periodic::Bool=true)
     if periodic
@@ -90,16 +128,51 @@ function Lattice2D(Lx::Int, Ly::Int; periodic::Bool=true)
     return Lattice2D(Lx, Ly, neighbors)
 end
 
+"""
+Purpose:
+    Return the number of sites in a 1D lattice.
+
+Input:
+    - lattice: The 1D lattice.
+
+Output:
+    - The number of lattice sites.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 _lattice_site_count(lattice::Lattice1D) = lattice.L
+
+"""
+Purpose:
+    Return the number of sites in a 2D lattice.
+
+Input:
+    - lattice: The 2D lattice.
+
+Output:
+    - The number of lattice sites.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 _lattice_site_count(lattice::Lattice2D) = lattice.Lx * lattice.Ly
 
 
 """
-Purpose: compute the squared periodic distance between two sites on a lattice
-Input: lattice (Lattice1D), i (site index), j (site index)
-Output: squared periodic distance between sites i and j
+Purpose:
+    Compute the squared periodic distance between two sites in a 1D lattice.
+
+Input:
+    - lattice: The 1D lattice.
+    - i: First site index.
+    - j: Second site index.
+
+Output:
+    - The squared periodic distance between sites `i` and `j`.
+
 Author: Will Mallah
-Last Updated: 10/02/2026
+Last Modified: 12/17/2026
 """
 function _periodic_distance_squared(lattice::Lattice1D, i::Int, j::Int)
     Δx = abs(i - j)
@@ -108,11 +181,19 @@ end
 
 
 """
-Purpose: compute the squared periodic distance between two sites on a 2D lattice
-Input: lattice (Lattice2D), i (site index), j (site index)
-Output: squared periodic distance between sites i and j
+Purpose:
+    Compute the squared periodic distance between two sites in a 2D lattice.
+
+Input:
+    - lattice: The 2D lattice.
+    - i: First site index.
+    - j: Second site index.
+
+Output:
+    - The squared periodic distance between sites `i` and `j`.
+
 Author: Will Mallah
-Last Updated: 10/02/2026
+Last Modified: 12/17/2026
 """
 function _periodic_distance_squared(lattice::Lattice2D, i::Int, j::Int)
     x_i = mod1(i, lattice.Lx)
@@ -127,16 +208,35 @@ function _periodic_distance_squared(lattice::Lattice2D, i::Int, j::Int)
     return dx^2 + dy^2
 end
 
+"""
+Purpose:
+    Compute the squared periodic distances for all unique distance shells in a 1D lattice.
+
+Input:
+    - lattice: The 1D lattice.
+
+Output:
+    - A vector containing the squared distance of each unique shell.
+
+Author: Will Mallah
+Last Modified: 12/17/2026
+"""
 _lattice_shell_squared_distances(lattice::Lattice1D) =
     [distance^2 for distance in 0:fld(lattice.L, 2)]
 
 
 """
-Purpose: compute the squared periodic distances for all unique distance shells on a 2D lattice
-Input: lattice (Lattice2D)
-Output: sorted vector of unique squared periodic distances
+Purpose:
+    Compute the squared periodic distances for all unique distance shells in a 2D lattice.
+
+Input:
+    - lattice: The 2D lattice.
+
+Output:
+    - A sorted vector containing each unique squared periodic distance.
+
 Author: Will Mallah
-Last Updated: 10/02/2026
+Last Modified: 12/17/2026
 """
 function _lattice_shell_squared_distances(lattice::Lattice2D)
     distances_squared = [
@@ -149,13 +249,20 @@ end
 
 
 """
-Purpose: compute the sorted distinct periodic Euclidean distances between lattice sites
-Input: lattice (AbstractLattice)
-Output: sorted vector of distinct periodic Euclidean distances
+Purpose:
+    Compute the sorted distinct periodic Euclidean distances between lattice sites.
+
+Input:
+    - lattice: The lattice.
+
+Output:
+    - A sorted vector of distinct periodic Euclidean distances.
+
 Author: Will Mallah
-Last Updated: 10/02/2026
+Last Modified: 12/17/2026
+
 Notes:
-- The on-site shell, at distance zero, is included first.
+    - The on-site shell, at distance zero, is included first.
 """
 function lattice_shell_distances(lattice::AbstractLattice)
     return sqrt.(Float64.(_lattice_shell_squared_distances(lattice)))
@@ -163,11 +270,17 @@ end
 
 
 """
-Purpose: compute the distance-shell indices for all pairs of sites on a lattice
-Input: lattice (AbstractLattice)
-Output: matrix of distance-shell indices, where the on-site shell has index 1
+Purpose:
+    Compute the distance-shell index for every pair of lattice sites.
+
+Input:
+    - lattice: The lattice.
+
+Output:
+    - A matrix of shell indices, where the on-site shell has index 1.
+
 Author: Will Mallah
-Last Updated: 10/02/2026
+Last Modified: 12/17/2026
 """
 function lattice_shell_indices(lattice::AbstractLattice)
     M = _lattice_site_count(lattice)

@@ -1,11 +1,18 @@
 # measurements.jl
 
 """
-Purpose: calculate local potential energy (trial state independent)
-Input: n (vector of integers describing the system configuration, U (interaction parameter)
-Output: local potential energy for given configuration
+Purpose:
+    Calculate the local potential energy of a configuration.
+
+Input:
+    - n: System occupation configuration.
+    - U: On-site interaction strength.
+
+Output:
+    - The local potential energy of the configuration.
+
 Author: Will Mallah
-Last Updated: 06/09/2026
+Last Modified: 12/17/2026
 """
 function local_potential_energy(n::Vector{Int}, U::Float64)
     Epot = 0.0
@@ -17,12 +24,21 @@ end
 
 
 """
-Purpose: calculate the density-density correlation averaged over each nonzero distance shell.
-Input: n (system configuration), lattice (periodic lattice)
-Output: vector of shell-averaged density-density correlations, excluding the on-site shell
+Purpose:
+    Calculate the density-density correlation averaged over each nonzero distance shell.
+
+Input:
+    - n: System occupation configuration.
+    - lattice: Periodic lattice.
+
+Output:
+    - A vector of shell-averaged density-density correlations, excluding the on-site shell.
+
 Author: Will Mallah
-Last Updated: 10/03/2026
-Notes: The 1D normalization matches the previous average over sites at each separation.
+Last Modified: 12/17/2026
+
+Notes:
+    - The 1D normalization matches the previous average over sites at each separation.
 """
 function local_density_density_correlation(n::Vector{Int}, lattice::AbstractLattice)
     shell_indices = lattice_shell_indices(lattice)
@@ -31,11 +47,17 @@ function local_density_density_correlation(n::Vector{Int}, lattice::AbstractLatt
 end
 
 """
-Purpose: count ordered site pairs in each nonzero distance shell.
-Input: shell_indices (matrix of lattice shell indices)
-Output: vector of ordered-pair counts, excluding the on-site shell
+Purpose:
+    Count ordered site pairs in each nonzero distance shell.
+
+Input:
+    - shell_indices: Matrix of lattice distance-shell indices.
+
+Output:
+    - A vector of ordered-pair counts, excluding the on-site shell.
+
 Author: Will Mallah
-Last Updated: 10/03/2026
+Last Modified: 12/17/2026
 """
 function _nonzero_shell_pair_counts(shell_indices::Matrix{Int})
     shell_pair_counts = zeros(Int, maximum(shell_indices) - 1)
@@ -48,12 +70,19 @@ function _nonzero_shell_pair_counts(shell_indices::Matrix{Int})
 end
 
 """
-Purpose: calculate density-density correlations from precomputed shell data.
-Input: n (system configuration), shell_indices (pair-to-shell matrix),
-       shell_pair_counts (ordered-pair count for each nonzero shell)
-Output: vector of shell-averaged density-density correlations
+Purpose:
+    Calculate density-density correlations from precomputed shell data.
+
+Input:
+    - n: System occupation configuration.
+    - shell_indices: Matrix mapping site pairs to distance shells.
+    - shell_pair_counts: Ordered-pair count for each nonzero shell.
+
+Output:
+    - A vector of shell-averaged density-density correlations.
+
 Author: Will Mallah
-Last Updated: 10/03/2026
+Last Modified: 12/17/2026
 """
 function _local_density_density_correlation(
     n::Vector{Int},
@@ -80,12 +109,21 @@ end
 
 # ── Gutzwiller ────────────────────────────────────────────────────────────────
 """
-Purpose: calculate local kinetic energy for the Gutzwiller trial state
-Input: n (system configuration), t (hopping parameter), n_max (maximum site occupancy),
-       ψ (Jastrow wavefunction), lattice, shell_indices (matrix of lattice shell indices)
-Output: local kinetic energy of given configuration for Gutzwiller trial state
+Purpose:
+    Calculate the local kinetic energy for a Gutzwiller trial state.
+
+Input:
+    - n: System occupation configuration.
+    - t: Hopping parameter.
+    - n_max: Maximum site occupancy.
+    - ψ: Gutzwiller wavefunction.
+    - lattice: Lattice used by the system.
+
+Output:
+    - The local kinetic energy of the configuration.
+
 Author: Will Mallah
-Last Updated: 06/09/2026
+Last Modified: 12/17/2026
 """
 function local_kinetic_energy_gutzwiller(
     n::Vector{Int},
@@ -121,12 +159,20 @@ end
 
 
 """
-Purpose: calculate total local energy for the Gutzwiller trial state
-Input: n (system configuration), sys (system struct), n_max (maximum site occupancy),
-       ψ (Jastrow wavefunction), shell_indices (optional precomputed shell-index matrix)
-Output: total local energy of given configuration for Gutzwiller trial state
+Purpose:
+    Calculate the total local energy for a Gutzwiller trial state.
+
+Input:
+    - n: System occupation configuration.
+    - ψ: Gutzwiller wavefunction.
+    - sys: System parameters and lattice.
+    - n_max: Maximum site occupancy.
+
+Output:
+    - A named set of the total, kinetic, and potential local energies.
+
 Author: Will Mallah
-Last Updated: 06/09/2026
+Last Modified: 12/17/2026
 """
 function local_energy_gutzwiller(n::Vector{Int}, ψ::GutzwillerWavefunction, sys::System, n_max::Int64)
     t, U = sys.t, sys.U
@@ -139,11 +185,17 @@ end
 
 
 """
-Purpose: calculate the derivative of the Gutzwiller log-wavefunction with respect to κ.
-Input: n (vector of integers describing the system configuration)
-Output: derivative of the log-wavefunction with respect to κ
+Purpose:
+    Calculate the derivative of the Gutzwiller log-wavefunction with respect to κ.
+
+Input:
+    - n: System occupation configuration.
+
+Output:
+    - The derivative of the log-wavefunction with respect to κ.
+
 Author: Will Mallah
-Last Updated: 10/03/2026
+Last Modified: 12/17/2026
 """
 function logpsi_derivative_gutzwiller(n::Vector{Int})
     return -0.5 * sum(n .^ 2)
@@ -152,12 +204,22 @@ end
 
 # ── Jastrow ───────────────────────────────────────────────────────────────────
 """
-Purpose: calculate local kinetic energy for the Jastrow trial state.
-Input: n (system configuration), t (hopping parameter), n_max (maximum site occupancy),
-       ψ (Jastrow wavefunction), lattice, shell_indices (matrix of lattice shell indices)
-Output: local kinetic energy of given configuration for Jastrow trial state
+Purpose:
+    Calculate the local kinetic energy for a Jastrow trial state.
+
+Input:
+    - n: System occupation configuration.
+    - t: Hopping parameter.
+    - n_max: Maximum site occupancy.
+    - ψ: Jastrow wavefunction.
+    - lattice: Lattice used by the system.
+    - shell_indices: Matrix of lattice distance-shell indices.
+
+Output:
+    - The local kinetic energy of the configuration.
+
 Author: Will Mallah
-Last Updated: 06/09/2026
+Last Modified: 12/17/2026
 """
 function local_kinetic_energy_jastrow(
     n::Vector{Int},
@@ -195,11 +257,21 @@ end
 
 
 """
-Purpose: calculate total local energy for the Jastrow trial state
-Input: n (vector of integers describing the system configuration, ψ (wavefunction struct), sys (system struct), n_max (maximum site occupancy)
-Output: total local energy of given configuration for Jastrow trial state
+Purpose:
+    Calculate the total local energy for a Jastrow trial state.
+
+Input:
+    - n: System occupation configuration.
+    - sys: System parameters and lattice.
+    - n_max: Maximum site occupancy.
+    - ψ: Jastrow wavefunction.
+    - shell_indices: Optional precomputed matrix of lattice distance-shell indices.
+
+Output:
+    - A named set of the total, kinetic, and potential local energies.
+
 Author: Will Mallah
-Last Updated: 06/09/2026
+Last Modified: 12/17/2026
 """
 function local_energy_jastrow(
     n::Vector{Int},
@@ -218,12 +290,21 @@ end
 
 
 """
-Purpose: return the derivatives of the real-space Jastrow log-wavefunction with respect to its shell potentials.
-Input: n (vector of integers describing the system configuration), lattice (lattice struct)
-Output: vector of derivatives of the log-wavefunction with respect to each shell potential
+Purpose:
+    Return derivatives of the real-space Jastrow log-wavefunction with respect to shell potentials.
+
+Input:
+    - n: System occupation configuration.
+    - lattice: Lattice used to identify distance shells.
+
+Output:
+    - A vector of derivatives with respect to each shell potential.
+
 Author: Will Mallah
-Last Updated: 10/03/2026
-Notes: Uses symmetric pair counting, so each ordered site pair contributes half to its distance shell.
+Last Modified: 12/17/2026
+
+Notes:
+    - Uses symmetric pair counting, so each ordered site pair contributes half to its distance shell.
 """
 function logpsi_derivatives_jastrow(n::Vector{Int}, lattice::AbstractLattice)
     return _logpsi_derivatives_jastrow(n, lattice_shell_indices(lattice))
@@ -231,12 +312,21 @@ end
 
 
 """
-Purpose: calculate Jastrow log-wavefunction derivatives using precomputed shell indices.
-Input: n (vector of integers describing the system configuration), shell_indices (matrix of lattice shell indices)
-Output: vector of derivatives of the log-wavefunction with respect to each shell potential
+Purpose:
+    Calculate Jastrow log-wavefunction derivatives using precomputed shell indices.
+
+Input:
+    - n: System occupation configuration.
+    - shell_indices: Matrix of lattice distance-shell indices.
+
+Output:
+    - A vector of derivatives with respect to each shell potential.
+
 Author: Will Mallah
-Last Updated: 10/03/2026
-Notes: Each shell derivative sums -n[i] * n[j] / 2 over all ordered site pairs in that shell.
+Last Modified: 12/17/2026
+
+Notes:
+    - Each shell derivative sums -n[i] * n[j] / 2 over all ordered site pairs in that shell.
 """
 function _logpsi_derivatives_jastrow(n::Vector{Int}, shell_indices::Matrix{Int})
     M = length(n)
@@ -253,13 +343,24 @@ end
 
 
 """
-Purpose: calculate the change in the Jastrow log-wavefunction for a single particle hop.
-Input: n (system configuration), from_site (hop source site), to_site (hop target site),
-       ψ (Jastrow wavefunction), shell_indices (matrix of lattice shell indices)
-Output: change in the Jastrow log-wavefunction
+Purpose:
+    Calculate the change in the Jastrow log-wavefunction for a single particle hop.
+
+Input:
+    - n: System occupation configuration.
+    - from_site: Hop source site.
+    - to_site: Hop target site.
+    - ψ: Jastrow wavefunction.
+    - shell_indices: Matrix of lattice distance-shell indices.
+
+Output:
+    - The change in the Jastrow log-wavefunction.
+
 Author: Will Mallah
-Last Updated: 10/03/2026
-Notes: Uses symmetric pair counting and only sums contributions involving either hopped site.
+Last Modified: 12/17/2026
+
+Notes:
+    - Uses symmetric pair counting and only sums contributions involving either hopped site.
 """
 function compute_delta_logpsi_jastrow(
     n::Vector{Int},
