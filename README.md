@@ -186,68 +186,6 @@ use this implementation, and launchers that force `JULIA_NUM_THREADS=1` must
 be adjusted for a multithreaded priming job. Neither those launchers nor
 Pigsfli's cache/production-seed orchestration are changed here.
 
-### Default-parameter study
-
-To measure autocorrelation and compare Stochastic Reconfiguration update sizes
-for the 1D `L = N = 16` system, run:
-
-```bash
-julia --project=VMCBoseHubbard VMCBoseHubbard/examples/default_parameter_study.jl
-```
-
-The study covers `U/t = 1.0, 3.3578, 6.0` for both trial-state families. It
-writes a per-sweep energy series and a blocking analysis to
-`VMCBoseHubbard/data/studies/`, plus the SR energy, gradient, parameter, and
-applied-update history for initial learning rates `0.0025, 0.005, 0.01, 0.02`
-and per-iteration decay multipliers `0.998, 0.98, 0.95, 0.90`. The optimizer
-multiplies the learning rate by the chosen factor after each update and records
-the rate used at each iteration.
-The longer default run uses 262,144 measured autocorrelation sweeps per case,
-after 4,000 equilibration sweeps. The blocking analysis can therefore reach
-8,192-sweep blocks while retaining at least 16 blocks. SR is allowed up to 50
-iterations, with 10,000 MC steps and 50,000-sample (500-sweep) blocks per
-iteration, after 2,000 equilibration steps.
-The autocorrelation run uses the same initial parameters as the normal entry
-point (`kappa = 1` or all-zero Jastrow coefficients), after the configured
-equilibration; it does not optimize the wavefunction first.
-The autocorrelation block size is one sweep (one sample per walker); blocking
-then doubles the sweep block size and reports the energy SEM and integrated
-autocorrelation estimate at each level. Use the plateau in that estimate to
-assess whether the optimization block size is adequate. These budgets are
-intended to provide a more useful convergence comparison than the initial
-short run, but the outputs still need to demonstrate a plateau; if they do
-not, extend `--mc-steps` further.
-
-The run budgets, interaction, trial-state, and study mode can be overridden;
-use `--help` for the full option list. For example, isolate the autocorrelation
-run at the intermediate interaction with a longer chain:
-
-```bash
-julia --project=VMCBoseHubbard VMCBoseHubbard/examples/default_parameter_study.jl \
-  --autocorrelation-only --interaction 3.3578 --mc-steps 50000
-```
-
-The full default study now includes 96 SR trajectories (four initial rates by
-four decay multipliers for six trial-state/interaction cases). To focus on the
-decay comparison using two of the faster initial rates, run:
-
-```bash
-julia --project=VMCBoseHubbard VMCBoseHubbard/examples/default_parameter_study.jl \
-  --updates-only --etas 0.01,0.02
-```
-
-Or select decay factors explicitly with `--eta-decays`, for example
-`--eta-decays 0.998,0.98,0.95,0.90`. The Monte Carlo seed is reset for each
-schedule within a physical case so schedules start with the same random stream.
-
-This script records evidence for a default-parameter decision but does not
-change production defaults automatically. Compare convergence and uncertainty
-across interactions and trial states before adopting new settings.
-Use the [study analysis notebook](VMCBoseHubbard/examples/default_parameter_study_analysis.ipynb)
-to plot the energy traces, blocking estimates, and SR update histories. It
-automatically selects the newest study output directory; rerun its load and
-plotting cells to refresh while a study is still running.
-
 ### Visualizing a random walk
 
 Pass `--save-walk-history` to save walker 1's configuration, beginning with its
